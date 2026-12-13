@@ -92,9 +92,15 @@ impl Gui {
             }
             self.frame();
         }
-        assert_eq!(self.state.toasts.iter().find(|t| !t.info), None);
         let stale = idle_from.map_or(Duration::ZERO, |t| t.elapsed());
-        (start.elapsed() - stale, stale)
+        let busy = start.elapsed() - stale;
+        // 印は返事を受けるまで外れない。行が先に消えても、削除が成功したかを返事で確かめる。
+        while self.state.busy_ops.contains(key) {
+            assert!(start.elapsed() < Duration::from_secs(30), "{key} no reply");
+            self.frame();
+        }
+        assert_eq!(self.state.toasts.iter().find(|t| !t.info), None);
+        (busy, stale)
     }
 }
 
