@@ -149,6 +149,8 @@ pub enum Msg {
     Create,
     OutputTitle,
     ConfirmDeleteInstance,
+    ConfirmStopInstance,
+    ConfirmRestartInstance,
     FilterHint,
     NoContainers,
     ConfirmDeleteContainer,
@@ -215,7 +217,7 @@ pub enum Msg {
 
 impl Msg {
     #[cfg(test)]
-    const ALL: [Msg; 152] = [
+    const ALL: [Msg; 154] = [
         Msg::OpenWindow,
         Msg::Quit,
         Msg::UnknownSubcommand,
@@ -306,6 +308,8 @@ impl Msg {
         Msg::Create,
         Msg::OutputTitle,
         Msg::ConfirmDeleteInstance,
+        Msg::ConfirmStopInstance,
+        Msg::ConfirmRestartInstance,
         Msg::FilterHint,
         Msg::NoContainers,
         Msg::ConfirmDeleteContainer,
@@ -657,6 +661,16 @@ const TEXTS: &[(Msg, &str, &str)] = &[
         Msg::ConfirmDeleteInstance,
         "Delete instance {name}? Its containers, images and volumes are lost.",
         "インスタンス {name} を削除しますか？コンテナ、イメージ、ボリュームも失われます。",
+    ),
+    (
+        Msg::ConfirmStopInstance,
+        "Stop instance {name}? Its running containers stop too.",
+        "インスタンス {name} を停止しますか？動作中のコンテナも止まります。",
+    ),
+    (
+        Msg::ConfirmRestartInstance,
+        "Restart instance {name}? Its running containers stop too.",
+        "インスタンス {name} を再起動しますか？動作中のコンテナも止まります。",
     ),
     (Msg::FilterHint, "Filter by name", "名前で絞り込み"),
     (Msg::NoContainers, "No containers", "コンテナがありません"),

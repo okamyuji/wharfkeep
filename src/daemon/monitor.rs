@@ -161,6 +161,7 @@ pub(crate) async fn tick(
     src: &impl InstanceSource,
     engines: &mut Engines,
 ) -> Result<Snapshot, ColimaError> {
+    let read_at = SystemTime::now();
     let instances = src.list().await?;
     engines.watches.retain(|name, _| {
         instances
@@ -184,6 +185,7 @@ pub(crate) async fn tick(
     }
     Ok(Snapshot {
         updated_at: SystemTime::now(),
+        read_at,
         instances,
         docker,
     })
@@ -234,6 +236,7 @@ fn carry_over(last: Option<Snapshot>) -> Snapshot {
         updated_at: SystemTime::now(),
         ..last.unwrap_or(Snapshot {
             updated_at: SystemTime::now(),
+            read_at: snapshot::never_read(),
             instances: Vec::new(),
             docker: BTreeMap::new(),
         })
@@ -718,6 +721,30 @@ esac"#,
         .await;
     }
 
+    /// 一覧を返した時刻を覚える取得元。
+    struct Timed(Mutex<Option<SystemTime>>);
+
+    impl InstanceSource for Timed {
+        async fn list(&self) -> Result<Vec<Instance>, ColimaError> {
+            *self.0.lock().unwrap() = Some(SystemTime::now());
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            Ok(Vec::new())
+        }
+        async fn docker_socket(&self, _: &str) -> Result<PathBuf, ColimaError> {
+            Err(ColimaError::InvalidSocket("unused".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn tick_stamps_when_the_read_began_and_when_it_ended() {
+        let src = Timed(Mutex::new(None));
+        let mut engines = Engines::new(Arc::new(Notify::new()), Lang::En);
+        let snap = tick(&src, &mut engines).await.unwrap();
+        let listed = src.0.lock().unwrap().unwrap();
+        assert!(snap.read_at <= listed);
+        assert!(snap.updated_at >= listed + Duration::from_millis(5));
+    }
+
     #[tokio::test]
     async fn run_loop_keeps_last_snapshot_when_list_fails() {
         let dir = tempfile::tempdir().unwrap();
@@ -735,6 +762,7 @@ esac"#,
             let second = next_publish(&mut rx).await;
             assert_eq!(second.instances, first.instances);
             assert!(second.updated_at > first.updated_at);
+            assert_eq!(second.read_at, first.read_at);
             assert_eq!(
                 snapshot::read(&st).unwrap().unwrap().updated_at,
                 second.updated_at
@@ -763,6 +791,7 @@ esac"#,
     fn list_failure_carries_over_last_snapshot_with_new_time() {
         let old = Snapshot {
             updated_at: SystemTime::UNIX_EPOCH,
+            read_at: SystemTime::UNIX_EPOCH,
             instances: vec![instance("default", InstanceStatus::Running)],
             docker: BTreeMap::new(),
         };
@@ -772,6 +801,7 @@ esac"#,
         let empty = carry_over(None);
         assert!(empty.instances.is_empty() && empty.docker.is_empty());
         assert!(empty.updated_at > SystemTime::UNIX_EPOCH);
+        assert_eq!(empty.read_at, snapshot::never_read());
     }
 
     #[tokio::test]

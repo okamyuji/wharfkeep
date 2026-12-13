@@ -180,3 +180,28 @@ fn network_inspect_asks_by_id_and_builtin_networks_can_be_inspected() {
         .collect();
     assert_eq!(targets, ["abc123abc123abc", "b1b1b1b1b1b1b1"]);
 }
+
+#[test]
+fn a_network_being_deleted_cannot_be_inspected() {
+    let mut state = networks_state(vec![network("abc123abc123abc", "app-net", false)]);
+    state.busy_ops.insert("network:abc123abc123abc".into());
+    let (h, _ends) = harness(Lang::En, state);
+    assert!(
+        h.get_by_label("Inspect app-net")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+#[test]
+fn rows_cannot_be_used_while_the_cleanup_runs() {
+    let mut state = networks_state(vec![network("abc123abc123abc", "app-net", false)]);
+    state.busy_ops.insert("prune-networks:dev".into());
+    let (h, _ends) = harness(Lang::En, state);
+    for label in ["Delete app-net", "Inspect app-net"] {
+        assert!(
+            h.get_by_label(label).accesskit_node().is_disabled(),
+            "{label}"
+        );
+    }
+}

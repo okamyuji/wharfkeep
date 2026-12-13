@@ -125,6 +125,15 @@ return (x as text) & " " & (y as text) & " " & (w as text) & " " & (h as text)"#
         }
     }
 
+    /// メニューから出た確認ダイアログの`button`を押す。
+    pub(super) fn answer_alert(&self, pid: &str, button: &str) {
+        let script = format!("click button \"{button}\" of window 1");
+        let pressed = self.wait(10, || self.ax(pid, &script).is_some());
+        self.need(pressed, || {
+            format!("確認ダイアログの「{button}」を押せません")
+        });
+    }
+
     /// eframeは隠れたウィンドウのUIを走らせないので、GUIを前面に戻してから読む。
     pub(super) fn contents(&self, pid: &str) -> String {
         self.ax(

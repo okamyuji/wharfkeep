@@ -211,6 +211,7 @@ pub fn run() -> Result<(), String> {
         status: None,
         snapshot: Snapshot {
             updated_at: SystemTime::now(),
+            read_at: snapshot::never_read(),
             instances: Vec::new(),
             docker: Default::default(),
         },

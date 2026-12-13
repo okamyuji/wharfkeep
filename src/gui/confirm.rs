@@ -91,6 +91,17 @@ pub fn show(ui: &mut egui::Ui, confirm: &mut Option<Confirm>, lang: Lang) -> Opt
     let pending = confirm.as_mut()?;
     let mut accepted = false;
     let mut cancelled = false;
+    let accept_label = match &pending.action {
+        PendingAction::Colima {
+            action: Action::Stop,
+            ..
+        } => Msg::RowStop,
+        PendingAction::Colima {
+            action: Action::Restart,
+            ..
+        } => Msg::RowRestart,
+        _ => Msg::Delete,
+    };
     let response = egui::Modal::new(egui::Id::unique("wharfkeep-confirm")).show(ui.ctx(), |ui| {
         ui.label(&pending.message);
         if let PendingAction::Image {
@@ -102,8 +113,13 @@ pub fn show(ui: &mut egui::Ui, confirm: &mut Option<Confirm>, lang: Lang) -> Opt
             ui.checkbox(force, Msg::ForceDeleteImage.text(lang));
         }
         ui.horizontal(|ui| {
-            cancelled = ui.button(Msg::Cancel.text(lang)).clicked();
-            accepted = ui.button(Msg::Delete.text(lang)).clicked();
+            let cancel = ui.button(Msg::Cancel.text(lang));
+            // 勢いでEnterやスペースを押しても実行しないよう、キャンセルから始める。
+            if ui.memory(|m| m.focused().is_none()) {
+                cancel.request_focus();
+            }
+            cancelled = cancel.clicked();
+            accepted = ui.button(accept_label.text(lang)).clicked();
         });
     });
     if !accepted && !cancelled && !response.should_close() {

@@ -294,8 +294,10 @@ fn row_ui(
     containers: &[ContainerRow],
 ) {
     let busy = state.busy_ops.contains(&image_key(&entry.target));
+    // 一括の片付けで消えるかもしれない行も、結果が一覧に映るまで押せなくする。
+    let locked = busy || state.busy_ops.contains(&Cleanup::Images.key(profile));
     ui.horizontal(|ui| {
-        if trash_button(ui, lang, &entry.name, busy) {
+        if trash_button(ui, lang, &entry.name, locked) {
             state.confirm = Some(Confirm {
                 message: Msg::ConfirmDeleteImage
                     .text(lang)
@@ -310,7 +312,10 @@ fn row_ui(
             });
         }
         let tag_label = format!("{} {}", Msg::RowTag.text(lang), entry.name);
-        let tag = ui.button("🏷").on_hover_text(&tag_label);
+        let tag = ui
+            .add_enabled(!locked, egui::Button::new("🏷"))
+            .on_hover_text(&tag_label)
+            .on_disabled_hover_text(&tag_label);
         super::name_widget(ui, &tag, &tag_label);
         if tag.clicked() {
             state.images.tag = Some(TagForm::new(entry.target.clone(), entry.name.clone()));
@@ -320,7 +325,9 @@ fn row_ui(
             entry.target.as_str(),
             entry.name.as_str(),
         );
-        inspect_button(ui, state, bridge, lang, profile, target);
+        ui.add_enabled_ui(!locked, |ui| {
+            inspect_button(ui, state, bridge, lang, profile, target)
+        });
     });
     ui.horizontal(|ui| {
         ui.strong(&entry.name);
@@ -336,10 +343,16 @@ fn row_ui(
 
 fn tag_form(ui: &mut egui::Ui, state: &mut GuiState, bridge: &Bridge, lang: Lang, profile: &str) {
     let key = tag_key(profile);
-    let busy = state.busy_ops.contains(&key);
     let Some(form) = state.images.tag.as_mut() else {
         return;
     };
+    let busy = [
+        key.clone(),
+        image_key(&form.source),
+        Cleanup::Images.key(profile),
+    ]
+    .iter()
+    .any(|k| state.busy_ops.contains(k));
     let check = form.check();
     let (mut apply, mut cancel) = (false, false);
     ui.horizontal(|ui| {

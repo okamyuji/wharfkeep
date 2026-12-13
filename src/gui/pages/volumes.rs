@@ -72,8 +72,10 @@ fn row_ui(
     row: &VolumeRow,
 ) {
     let busy = state.busy_ops.contains(&volume_key(&row.name));
+    // 一括の片付けで消えるかもしれない行も、結果が一覧に映るまで押せなくする。
+    let locked = busy || state.busy_ops.contains(&Cleanup::Volumes.key(profile));
     ui.horizontal(|ui| {
-        if trash_button(ui, lang, &row.name, busy) {
+        if trash_button(ui, lang, &row.name, locked) {
             state.confirm = Some(Confirm {
                 message: Msg::ConfirmDeleteVolume
                     .text(lang)
@@ -86,7 +88,9 @@ fn row_ui(
             });
         }
         let target = (ResourceKind::Volume, row.name.as_str(), row.name.as_str());
-        inspect_button(ui, state, bridge, lang, profile, target);
+        ui.add_enabled_ui(!locked, |ui| {
+            inspect_button(ui, state, bridge, lang, profile, target)
+        });
     });
     ui.horizontal(|ui| {
         ui.strong(&row.name);

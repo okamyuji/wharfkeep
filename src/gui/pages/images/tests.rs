@@ -238,11 +238,16 @@ fn a_busy_image_row_cannot_be_deleted_again() {
     );
     state.busy_ops.insert("image:nginx:alpine".into());
     let (h, _ends) = open(Lang::En, state);
-    assert!(
-        h.get_by_label("Delete nginx:alpine")
-            .accesskit_node()
-            .is_disabled()
-    );
+    for label in [
+        "Delete nginx:alpine",
+        "Tag nginx:alpine",
+        "Inspect nginx:alpine",
+    ] {
+        assert!(
+            h.get_by_label(label).accesskit_node().is_disabled(),
+            "{label}"
+        );
+    }
 }
 
 #[test]
@@ -700,4 +705,40 @@ fn image_cleanup_goes_to_the_selected_instance() {
             }
         ]
     );
+}
+
+#[test]
+fn rows_cannot_be_used_while_the_cleanup_runs() {
+    let mut state = one_image();
+    state.busy_ops.insert("prune-images:dev".into());
+    let (h, _ends) = open(Lang::En, state);
+    for label in [
+        "Delete nginx:alpine",
+        "Tag nginx:alpine",
+        "Inspect nginx:alpine",
+    ] {
+        assert!(
+            h.get_by_label(label).accesskit_node().is_disabled(),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn tag_form_waits_for_the_deletion_and_the_cleanup_of_the_image() {
+    for key in ["image:nginx:alpine", "prune-images:dev"] {
+        let (mut h, mut ends) = open(Lang::En, one_image());
+        click(&mut h, "Tag nginx:alpine");
+        h.state_mut().0.images.tag.as_mut().unwrap().repo = "o/app".into();
+        h.run_steps(4);
+        assert!(!h.get_by_label("Add tag").accesskit_node().is_disabled());
+        h.state_mut().0.busy_ops.insert(key.into());
+        h.run_steps(4);
+        assert!(
+            h.get_by_label("Add tag").accesskit_node().is_disabled(),
+            "{key}"
+        );
+        click(&mut h, "Add tag");
+        assert!(requests(&mut ends).is_empty(), "{key}");
+    }
 }

@@ -487,6 +487,7 @@ fn rename_form(
     let Some(form) = state.containers.rename.as_mut() else {
         return;
     };
+    let busy = state.busy_ops.contains(&form.id);
     let new_name = form.new_name.trim().to_string();
     let check = check_name(&new_name);
     let (mut apply, mut cancel) = (false, false);
@@ -497,7 +498,7 @@ fn rename_form(
             .labelled_by(caption.id);
         apply = ui
             .add_enabled(
-                check.is_ok(),
+                !busy && check.is_ok(),
                 egui::Button::new(Msg::ApplyRename.text(lang)),
             )
             .clicked();

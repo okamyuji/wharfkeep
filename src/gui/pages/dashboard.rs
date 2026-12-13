@@ -359,6 +359,7 @@ mod tests {
     fn dashboard_totals() {
         let s = Snapshot {
             updated_at: SystemTime::now(),
+            read_at: SystemTime::now(),
             instances: vec![
                 instance("a", InstanceStatus::Running, 4, 8),
                 instance("b", InstanceStatus::Stopped, 2, 2),

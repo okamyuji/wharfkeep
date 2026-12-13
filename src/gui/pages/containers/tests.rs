@@ -202,6 +202,11 @@ fn row_busy_disables_buttons() {
         error: None,
     });
     h.run_steps(4);
+    assert!(h.get_by_label("Stop web").accesskit_node().is_disabled());
+    h.state_mut()
+        .0
+        .settle(std::time::SystemTime::now() + std::time::Duration::from_secs(11));
+    h.run_steps(4);
     assert!(!h.get_by_label("Stop web").accesskit_node().is_disabled());
     h.get_by_label("Stop web").click();
     h.run_steps(4);
@@ -866,6 +871,26 @@ fn rename_opens_a_form_and_sends_the_new_name() {
     );
     assert!(h.state().0.busy_ops.contains("c1"));
     assert!(h.state().0.containers.rename.is_none());
+}
+
+#[test]
+fn rename_waits_for_the_operation_already_running_on_the_container() {
+    let (mut h, mut ends) = harness(
+        Lang::En,
+        containers_state(vec![row("c1", "web", "running", false)]),
+    );
+    h.get_by_label("Rename web").click();
+    h.run_steps(4);
+    h.get_by_label("Stop web").click();
+    h.run_steps(4);
+    assert_eq!(requests(&mut ends).len(), 1);
+    assert!(h.get_by_label("Apply").accesskit_node().is_disabled());
+    h.get_by_label("Apply").click();
+    h.run_steps(4);
+    assert!(requests(&mut ends).is_empty());
+    h.state_mut().0.busy_ops.clear();
+    h.run_steps(4);
+    assert!(!h.get_by_label("Apply").accesskit_node().is_disabled());
 }
 
 #[test]

@@ -69,10 +69,12 @@ fn row_ui(
     row: &NetworkRow,
 ) {
     let busy = state.busy_ops.contains(&network_key(&row.id));
+    // 一括の片付けで消えるかもしれない行も、結果が一覧に映るまで押せなくする。
+    let locked = busy || state.busy_ops.contains(&Cleanup::Networks.key(profile));
     ui.horizontal(|ui| {
         if row.builtin {
             ui.weak(Msg::BuiltinNetwork.text(lang));
-        } else if trash_button(ui, lang, &row.name, busy) {
+        } else if trash_button(ui, lang, &row.name, locked) {
             // 名前でなくIDを渡す。`my net`のような、名前の検査に通らない名前でも作れるため。
             state.confirm = Some(Confirm {
                 message: Msg::ConfirmDeleteNetwork
@@ -85,7 +87,9 @@ fn row_ui(
             });
         }
         let target = (ResourceKind::Network, row.id.as_str(), row.name.as_str());
-        inspect_button(ui, state, bridge, lang, profile, target);
+        ui.add_enabled_ui(!locked, |ui| {
+            inspect_button(ui, state, bridge, lang, profile, target)
+        });
     });
     ui.horizontal(|ui| {
         ui.strong(&row.name);

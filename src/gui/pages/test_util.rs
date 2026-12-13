@@ -40,6 +40,7 @@ pub fn state_with(summary: DockerSummary, page: Page) -> GuiState {
     let mut state = GuiState::new();
     state.apply_snapshot(Some(Snapshot {
         updated_at: SystemTime::now(),
+        read_at: SystemTime::now(),
         instances: vec![instance("dev", InstanceStatus::Running, 4, 8)],
         docker: BTreeMap::from([("dev".to_string(), DockerState::Ready(summary))]),
     }));
@@ -52,6 +53,7 @@ pub fn state_on_prod(summary: DockerSummary, page: Page) -> GuiState {
     let mut state = GuiState::new();
     state.apply_snapshot(Some(Snapshot {
         updated_at: SystemTime::now(),
+        read_at: SystemTime::now(),
         instances: vec![
             instance("dev", InstanceStatus::Running, 4, 8),
             instance("prod", InstanceStatus::Running, 4, 8),
