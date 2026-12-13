@@ -31,6 +31,7 @@ fn instance(name: &str, status: InstanceStatus) -> Instance {
 fn snapshot_at(updated_at: SystemTime) -> Snapshot {
     Snapshot {
         updated_at,
+        read_at: updated_at,
         instances: vec![
             instance("old", InstanceStatus::Stopped),
             instance("dev", InstanceStatus::Running),
@@ -774,6 +775,17 @@ fn a_finished_operation_stays_busy_until_a_newer_snapshot_arrives() {
     s.apply_snapshot(Some(snapshot_at(SystemTime::now())));
     s.settle(SystemTime::now());
     assert!(s.busy.is_empty() && s.busy_ops.is_empty());
+}
+
+#[test]
+fn a_snapshot_written_again_without_a_new_read_keeps_the_operation_busy() {
+    let mut s = finished_but_not_listed_yet();
+    s.apply_snapshot(Some(Snapshot {
+        read_at: SystemTime::now() - Duration::from_secs(1),
+        ..snapshot_at(SystemTime::now())
+    }));
+    s.settle(SystemTime::now());
+    assert!(s.busy.contains("dev") && s.busy_ops.contains("c1"));
 }
 
 #[test]

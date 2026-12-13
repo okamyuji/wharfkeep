@@ -279,6 +279,7 @@ mod tests {
         let mut state = state_with(DockerSummary::default(), Page::Instances);
         state.apply_snapshot(Some(Snapshot {
             updated_at: SystemTime::now(),
+            read_at: SystemTime::now(),
             instances: vec![
                 instance("dev", InstanceStatus::Running, 4, 8),
                 instance("old", InstanceStatus::Stopped, 2, 2),
@@ -590,6 +591,7 @@ mod tests {
         let mut state = two_instances();
         state.apply_snapshot(Some(Snapshot {
             updated_at: SystemTime::now(),
+            read_at: SystemTime::now(),
             instances: vec![],
             docker: BTreeMap::new(),
         }));

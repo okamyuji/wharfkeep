@@ -180,7 +180,7 @@ impl GuiState {
     /// 終わった操作の処理中の印を、その後に読んだ一覧が届いたときに外す。
     /// 返事と同時に外すと、一覧が届くまで、消した行が押せる状態で残る。
     pub fn settle(&mut self, now: SystemTime) {
-        let listed = self.snapshot.as_ref().map(|s| s.updated_at);
+        let listed = self.snapshot.as_ref().map(|s| s.read_at);
         release(&mut self.busy, &mut self.settling, listed, now);
         release(&mut self.busy_ops, &mut self.settling_ops, listed, now);
     }

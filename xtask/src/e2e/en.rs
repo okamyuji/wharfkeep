@@ -273,8 +273,11 @@ impl Ctx {
         self.choose_menu_item(&dpid, "Stop default", "en-7b-menu-stop");
         self.shot("en-7b-confirm-stop");
         self.answer_alert(&dpid, "Cancel");
-        std::thread::sleep(Duration::from_secs(3));
-        self.need(colima_running(), || {
+        // 止まるまでに時間がかかるので、止まっていないことだけでなく、止める処理が始まらないことを見る。
+        let stopping = self.wait(3, || {
+            ok(Command::new("pgrep").args(["-P", &dpid, "-f", "stop default"]))
+        });
+        self.need(!stopping && colima_running(), || {
             "「Cancel」で取り消したのに default が止まりました".into()
         });
         self.choose_menu_item(&dpid, "Stop default", "en-7b-menu-stop-again");

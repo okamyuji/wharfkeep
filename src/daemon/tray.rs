@@ -259,9 +259,13 @@ fn confirmed(mtm: MainThreadMarker, message: &str, action: &str, lang: Lang) -> 
         esc.setTarget(Some(&cancel));
         esc.setAction(Some(sel!(performClick:)));
     }
-    alert.setAccessoryView(Some(&esc));
+    let window = alert.window();
+    // accessoryViewに置くと、文とボタンのあいだに部品と空きが見える。
+    if let Some(content) = window.contentView() {
+        content.addSubview(&esc);
+    }
     // 指定しないと「キャンセル」では停止のボタンにフォーカスが当たり、スペースで停止してしまう。
-    alert.window().setInitialFirstResponder(Some(&cancel));
+    window.setInitialFirstResponder(Some(&cancel));
     // 前面にしないとキー入力が届かない。`activate`は前面のアプリが譲らないと効かず、常駐だけのアプリは前面になれない。
     // SAFETY: メインスレッド（`mtm`）で、BOOLを1つ取り値を返さないNSApplicationのメソッドを呼ぶ。
     let () = unsafe {
@@ -422,6 +426,7 @@ mod tests {
     fn snap(instances: Vec<Instance>, docker: Vec<(&str, DockerState)>) -> Snapshot {
         Snapshot {
             updated_at: SystemTime::UNIX_EPOCH,
+            read_at: SystemTime::UNIX_EPOCH,
             instances,
             docker: docker
                 .into_iter()

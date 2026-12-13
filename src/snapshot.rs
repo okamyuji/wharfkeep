@@ -21,9 +21,18 @@ const TEMP_STALE_AFTER: Duration = Duration::from_secs(60);
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
+/// 一覧をまだ読んでいない状態と、`read_at`のない状態ファイルの値。
+pub fn never_read() -> SystemTime {
+    SystemTime::UNIX_EPOCH
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
+    /// 書いた時刻。デーモンが動いているかの判定に使う。
     pub updated_at: SystemTime,
+    /// 一覧を読み始めた時刻。これより前に終わった操作は、この一覧に映っている。
+    #[serde(default = "never_read")]
+    pub read_at: SystemTime,
     #[serde(default)]
     pub instances: Vec<Instance>,
     /// キーはプロファイル名。
@@ -315,6 +324,7 @@ mod tests {
         );
         Snapshot {
             updated_at: at(1_000),
+            read_at: at(999),
             instances: vec![Instance {
                 name: "default".into(),
                 status: InstanceStatus::Running,
@@ -421,6 +431,7 @@ mod tests {
         .unwrap();
         let s = read(&path).unwrap().unwrap();
         assert_eq!(s.updated_at, at(7));
+        assert_eq!(s.read_at, never_read());
         assert!(s.instances.is_empty());
         assert!(s.docker.is_empty());
 

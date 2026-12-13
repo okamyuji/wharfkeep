@@ -161,8 +161,7 @@ pub(crate) async fn tick(
     src: &impl InstanceSource,
     engines: &mut Engines,
 ) -> Result<Snapshot, ColimaError> {
-    // 読み始める前の時刻を付ける。GUIは、これより前に終わった操作が一覧に映っているとみなす。
-    let updated_at = SystemTime::now();
+    let read_at = SystemTime::now();
     let instances = src.list().await?;
     engines.watches.retain(|name, _| {
         instances
@@ -185,7 +184,8 @@ pub(crate) async fn tick(
         docker.insert(i.name.clone(), st);
     }
     Ok(Snapshot {
-        updated_at,
+        updated_at: SystemTime::now(),
+        read_at,
         instances,
         docker,
     })
@@ -236,6 +236,7 @@ fn carry_over(last: Option<Snapshot>) -> Snapshot {
         updated_at: SystemTime::now(),
         ..last.unwrap_or(Snapshot {
             updated_at: SystemTime::now(),
+            read_at: snapshot::never_read(),
             instances: Vec::new(),
             docker: BTreeMap::new(),
         })
@@ -735,11 +736,13 @@ esac"#,
     }
 
     #[tokio::test]
-    async fn tick_stamps_the_time_before_it_reads_the_list() {
+    async fn tick_stamps_when_the_read_began_and_when_it_ended() {
         let src = Timed(Mutex::new(None));
         let mut engines = Engines::new(Arc::new(Notify::new()), Lang::En);
         let snap = tick(&src, &mut engines).await.unwrap();
-        assert!(snap.updated_at <= src.0.lock().unwrap().unwrap());
+        let listed = src.0.lock().unwrap().unwrap();
+        assert!(snap.read_at <= listed);
+        assert!(snap.updated_at >= listed + Duration::from_millis(5));
     }
 
     #[tokio::test]
@@ -759,6 +762,7 @@ esac"#,
             let second = next_publish(&mut rx).await;
             assert_eq!(second.instances, first.instances);
             assert!(second.updated_at > first.updated_at);
+            assert_eq!(second.read_at, first.read_at);
             assert_eq!(
                 snapshot::read(&st).unwrap().unwrap().updated_at,
                 second.updated_at
@@ -787,6 +791,7 @@ esac"#,
     fn list_failure_carries_over_last_snapshot_with_new_time() {
         let old = Snapshot {
             updated_at: SystemTime::UNIX_EPOCH,
+            read_at: SystemTime::UNIX_EPOCH,
             instances: vec![instance("default", InstanceStatus::Running)],
             docker: BTreeMap::new(),
         };
