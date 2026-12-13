@@ -61,8 +61,12 @@ impl Gui {
         self.state.settle(SystemTime::now());
     }
 
-    fn listed(&self, has: &dyn Fn(&DockerSummary) -> bool) -> bool {
-        matches!(self.state.selected_docker(), Some(DockerState::Ready(s)) if has(s))
+    /// 一覧にあるか。Dockerの一覧を取れていないときは`None`。
+    fn listed(&self, has: &dyn Fn(&DockerSummary) -> bool) -> Option<bool> {
+        match self.state.selected_docker()? {
+            DockerState::Ready(s) => Some(has(s)),
+            DockerState::Unavailable { .. } => None,
+        }
     }
 
     /// 削除を送り、（処理中の表示が続いた時間、押せる行が残っていた時間）を返す。
@@ -73,7 +77,7 @@ impl Gui {
         has: &dyn Fn(&DockerSummary) -> bool,
     ) -> (Duration, Duration) {
         let limit = Instant::now() + Duration::from_secs(20);
-        while !self.listed(has) {
+        while self.listed(has) != Some(true) {
             assert!(Instant::now() < limit, "{key} is not listed");
             self.frame();
         }
@@ -81,7 +85,7 @@ impl Gui {
         self.bridge.send(request);
         let start = Instant::now();
         let mut idle_from = None;
-        while self.listed(has) {
+        while self.listed(has) != Some(false) {
             assert!(start.elapsed() < Duration::from_secs(30), "{key} stays");
             if !self.state.busy_ops.contains(key) {
                 idle_from.get_or_insert_with(Instant::now);

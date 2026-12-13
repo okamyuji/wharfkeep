@@ -874,6 +874,26 @@ fn rename_opens_a_form_and_sends_the_new_name() {
 }
 
 #[test]
+fn rename_waits_for_the_operation_already_running_on_the_container() {
+    let (mut h, mut ends) = harness(
+        Lang::En,
+        containers_state(vec![row("c1", "web", "running", false)]),
+    );
+    h.get_by_label("Rename web").click();
+    h.run_steps(4);
+    h.get_by_label("Stop web").click();
+    h.run_steps(4);
+    assert_eq!(requests(&mut ends).len(), 1);
+    assert!(h.get_by_label("Apply").accesskit_node().is_disabled());
+    h.get_by_label("Apply").click();
+    h.run_steps(4);
+    assert!(requests(&mut ends).is_empty());
+    h.state_mut().0.busy_ops.clear();
+    h.run_steps(4);
+    assert!(!h.get_by_label("Apply").accesskit_node().is_disabled());
+}
+
+#[test]
 fn rename_blocks_a_bad_name_and_can_be_cancelled() {
     for lang in [Lang::En, Lang::Ja] {
         let (mut h, mut ends) = harness(
