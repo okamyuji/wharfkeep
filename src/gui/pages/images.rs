@@ -343,11 +343,16 @@ fn row_ui(
 
 fn tag_form(ui: &mut egui::Ui, state: &mut GuiState, bridge: &Bridge, lang: Lang, profile: &str) {
     let key = tag_key(profile);
-    let busy = state.busy_ops.contains(&key);
     let Some(form) = state.images.tag.as_mut() else {
         return;
     };
-    let busy = busy || state.busy_ops.contains(&image_key(&form.source));
+    let busy = [
+        key.clone(),
+        image_key(&form.source),
+        Cleanup::Images.key(profile),
+    ]
+    .iter()
+    .any(|k| state.busy_ops.contains(k));
     let check = form.check();
     let (mut apply, mut cancel) = (false, false);
     ui.horizontal(|ui| {
