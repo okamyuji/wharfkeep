@@ -801,6 +801,7 @@ esac"#,
         let empty = carry_over(None);
         assert!(empty.instances.is_empty() && empty.docker.is_empty());
         assert!(empty.updated_at > SystemTime::UNIX_EPOCH);
+        assert_eq!(empty.read_at, snapshot::never_read());
     }
 
     #[tokio::test]

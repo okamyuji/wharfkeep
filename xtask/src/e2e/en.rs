@@ -272,13 +272,17 @@ impl Ctx {
         self.shot_rect("en-7a-icon-before", &icon);
         self.choose_menu_item(&dpid, "Stop default", "en-7b-menu-stop");
         self.shot("en-7b-confirm-stop");
-        self.answer_alert(&dpid, "Cancel");
+        let asked = self.wait(10, || self.window_count(&dpid) == "1");
+        self.need(asked, || "停止の確認ダイアログが出ません".into());
+        let _ = self.osa(&["tell application \"System Events\" to key code 53"]);
+        let closed = self.wait(5, || self.window_count(&dpid) == "0");
+        self.need(closed, || "Escで確認ダイアログが閉じません".into());
         // 止まるまでに時間がかかるので、止まっていないことだけでなく、止める処理が始まらないことを見る。
         let stopping = self.wait(3, || {
             ok(Command::new("pgrep").args(["-P", &dpid, "-f", "stop default"]))
         });
         self.need(!stopping && colima_running(), || {
-            "「Cancel」で取り消したのに default が止まりました".into()
+            "Escで取り消したのに default が止まりました".into()
         });
         self.choose_menu_item(&dpid, "Stop default", "en-7b-menu-stop-again");
         self.answer_alert(&dpid, "Stop default");
