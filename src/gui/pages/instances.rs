@@ -94,35 +94,30 @@ fn perform(
     action: InstanceAction,
 ) {
     let name = instance.name.clone();
-    let colima = |action| Request::Colima {
-        action,
-        profile: name.clone(),
+    let mut confirm = |message: Msg, action| {
+        state.confirm = Some(Confirm {
+            message: message.text(lang).replace("{name}", &name),
+            action: PendingAction::Colima {
+                action,
+                profile: name.clone(),
+            },
+        });
     };
     match action {
         InstanceAction::Shell => bridge.send(Request::Shell {
             profile: name.clone(),
             container: None,
         }),
-        InstanceAction::Delete => {
-            state.confirm = Some(Confirm {
-                message: Msg::ConfirmDeleteInstance
-                    .text(lang)
-                    .replace("{name}", &name),
-                action: PendingAction::Colima {
-                    action: Action::Delete,
-                    profile: name.clone(),
-                },
+        InstanceAction::Start => {
+            state.begin_instance_op(&name);
+            bridge.send(Request::Colima {
+                action: Action::Start,
+                profile: name,
             });
         }
-        InstanceAction::Start | InstanceAction::Stop | InstanceAction::Restart => {
-            let colima_action = match action {
-                InstanceAction::Start => Action::Start,
-                InstanceAction::Stop => Action::Stop,
-                _ => Action::Restart,
-            };
-            state.begin_instance_op(&name);
-            bridge.send(colima(colima_action));
-        }
+        InstanceAction::Stop => confirm(Msg::ConfirmStopInstance, Action::Stop),
+        InstanceAction::Restart => confirm(Msg::ConfirmRestartInstance, Action::Restart),
+        InstanceAction::Delete => confirm(Msg::ConfirmDeleteInstance, Action::Delete),
     }
 }
 
@@ -343,20 +338,59 @@ mod tests {
     }
 
     #[test]
-    fn instance_buttons_send_colima_requests_and_mark_busy() {
-        for (label, action, profile) in [
-            ("Stop dev", Action::Stop, "dev"),
-            ("Restart dev", Action::Restart, "dev"),
-            ("Start old", Action::Start, "old"),
+    fn start_sends_the_request_at_once_and_marks_busy() {
+        let (mut h, mut ends) = harness(Lang::En, two_instances());
+        h.state_mut().0.instance_log.push("previous".into());
+        h.get_by_label("Start old").click();
+        h.run_steps(4);
+        assert_eq!(requests(&mut ends), [colima(Action::Start, "old")]);
+        assert!(h.state().0.busy.contains("old"));
+        assert!(h.state().0.instance_log.is_empty());
+        assert!(h.get_by_label("Start old").accesskit_node().is_disabled());
+    }
+
+    #[test]
+    fn stop_and_restart_go_through_the_confirmation() {
+        for (lang, row, accept, message, action) in [
+            (
+                Lang::En,
+                "Stop dev",
+                "Stop",
+                "Stop instance dev? Its running containers stop too.",
+                Action::Stop,
+            ),
+            (
+                Lang::En,
+                "Restart dev",
+                "Restart",
+                "Restart instance dev? Its running containers stop too.",
+                Action::Restart,
+            ),
+            (
+                Lang::Ja,
+                "停止 dev",
+                "停止",
+                "インスタンス dev を停止しますか？動作中のコンテナも止まります。",
+                Action::Stop,
+            ),
+            (
+                Lang::Ja,
+                "再起動 dev",
+                "再起動",
+                "インスタンス dev を再起動しますか？動作中のコンテナも止まります。",
+                Action::Restart,
+            ),
         ] {
-            let (mut h, mut ends) = harness(Lang::En, two_instances());
-            h.state_mut().0.instance_log.push("previous".into());
-            h.get_by_label(label).click();
+            let (mut h, mut ends) = harness(lang, two_instances());
+            h.get_by_label(row).click();
             h.run_steps(4);
-            assert_eq!(requests(&mut ends), [colima(action, profile)], "{label}");
-            assert!(h.state().0.busy.contains(profile));
-            assert!(h.state().0.instance_log.is_empty());
-            assert!(h.get_by_label(label).accesskit_node().is_disabled());
+            assert_eq!(requests(&mut ends), [], "{row}");
+            assert!(h.state().0.busy.is_empty(), "{row}");
+            h.get_by_label(message);
+            h.get_by_label(accept).click();
+            h.run_steps(4);
+            assert_eq!(requests(&mut ends), [colima(action, "dev")], "{row}");
+            assert!(h.state().0.busy.contains("dev"), "{row}");
         }
     }
 
@@ -462,6 +496,9 @@ mod tests {
             profile: "fresh".into(),
             error: None,
         });
+        h.state_mut()
+            .0
+            .settle(std::time::SystemTime::now() + std::time::Duration::from_secs(11));
         h.run_steps(4);
         assert!(!h.get_by_label("Create").accesskit_node().is_disabled());
     }

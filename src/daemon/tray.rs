@@ -9,9 +9,10 @@ use objc2::{
     AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSBitmapFormat, NSBitmapImageRep, NSControlStateValue, NSControlStateValueOff,
-    NSControlStateValueOn, NSDeviceRGBColorSpace, NSImage, NSMenu, NSMenuItem, NSStatusBar,
-    NSStatusItem, NSVariableStatusItemLength,
+    NSAccessibility, NSAlert, NSAlertSecondButtonReturn, NSApplication, NSBitmapFormat,
+    NSBitmapImageRep, NSButton, NSControlStateValue, NSControlStateValueOff, NSControlStateValueOn,
+    NSDeviceRGBColorSpace, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem,
+    NSVariableStatusItemLength,
 };
 use objc2_foundation::{NSObject, NSSize, NSString};
 use std::cell::RefCell;
@@ -47,6 +48,26 @@ impl MenuEntry {
             Self::Quit => Msg::Quit.text(lang).into(),
         }
     }
+
+    /// 選んだあとに確かめる文。確認が要らない項目は`None`。
+    fn confirm_message(&self, lang: Lang) -> Option<String> {
+        match self {
+            Self::Instance {
+                name,
+                running: true,
+            } => Some(Msg::ConfirmStopInstance.text(lang).replace("{name}", name)),
+            _ => None,
+        }
+    }
+
+    /// 区切り線で分けるまとまり。隣と違えば、あいだに線を入れる。
+    fn group(&self) -> u8 {
+        match self {
+            Self::OpenWindow => 0,
+            Self::Instance { .. } => 1,
+            Self::StartAtLogin | Self::Quit => 2,
+        }
+    }
 }
 
 /// アイコンの状態。
@@ -80,18 +101,18 @@ impl IconState {
 
 pub fn menu_model(s: &Snapshot) -> Vec<MenuEntry> {
     // 操作が別のインスタンスに向く名前の行は、押せても断られるだけなので出さない。
-    s.instances
+    let instances = s
+        .instances
         .iter()
         .filter(|i| crate::colima::check_profile(&i.name).is_ok())
         .map(|i| MenuEntry::Instance {
             name: i.name.clone(),
             running: i.status == InstanceStatus::Running,
-        })
-        .chain([
-            MenuEntry::OpenWindow,
-            MenuEntry::StartAtLogin,
-            MenuEntry::Quit,
-        ])
+        });
+    // 勢いで先頭を押しても何も止まらないよう、ウィンドウを開く項目を先頭に置く。
+    std::iter::once(MenuEntry::OpenWindow)
+        .chain(instances)
+        .chain([MenuEntry::StartAtLogin, MenuEntry::Quit])
         .collect()
 }
 
@@ -121,7 +142,7 @@ pub(crate) struct MenuItemSpec {
     pub(crate) state: NSControlStateValue,
 }
 
-/// インスタンスの行と固定の項目のあいだに区切りを入れ、ログイン時の起動にだけチェックを付ける。
+/// まとまりの境目に区切りを入れ、ログイン時の起動にだけチェックを付ける。
 pub(crate) fn menu_items(
     entries: &[MenuEntry],
     start_at_login: bool,
@@ -131,7 +152,7 @@ pub(crate) fn menu_items(
         .iter()
         .enumerate()
         .map(|(i, e)| MenuItemSpec {
-            separator_before: *e == MenuEntry::OpenWindow && i > 0,
+            separator_before: i > 0 && entries[i - 1].group() != e.group(),
             title: e.title(lang),
             state: if *e == MenuEntry::StartAtLogin && start_at_login {
                 NSControlStateValueOn
@@ -170,6 +191,7 @@ const ICON_PIXELS: u32 = 36;
 pub(crate) struct TargetIvars {
     entries: RefCell<Vec<MenuEntry>>,
     proxy: EventLoopProxy<UserEvent>,
+    lang: Lang,
 }
 
 define_class!(
@@ -185,7 +207,12 @@ define_class!(
             let entry = usize::try_from(sender.tag())
                 .ok()
                 .and_then(|i| self.ivars().entries.borrow().get(i).cloned());
-            if let Some(e) = entry {
+            let Some(e) = entry else { return };
+            // winitのハンドラの外にあるここで待つので、ダイアログを出しているあいだも監視の結果を受け取れる。
+            let lang = self.ivars().lang;
+            if e.confirm_message(lang)
+                .is_none_or(|m| confirmed(self.mtm(), &m, &e.title(lang), lang))
+            {
                 let _ = self.ivars().proxy.send_event(UserEvent::Menu(e));
             }
         }
@@ -193,15 +220,54 @@ define_class!(
 );
 
 impl MenuTarget {
-    fn new(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>) -> Retained<MenuTarget> {
+    fn new(
+        mtm: MainThreadMarker,
+        proxy: EventLoopProxy<UserEvent>,
+        lang: Lang,
+    ) -> Retained<MenuTarget> {
         let this = mtm.alloc::<MenuTarget>().set_ivars(TargetIvars {
             entries: RefCell::new(Vec::new()),
             proxy,
+            lang,
         });
         // SAFETY: `this`はset_ivarsを済ませた未初期化のMenuTargetで、NSObjectの`init`をちょうど1回呼ぶ。
         // `mtm`がメインスレッドを保証し、クラスはMainThreadOnlyで宣言している。
         unsafe { msg_send![super(this), init] }
     }
+}
+
+/// 確認のダイアログを出し、`action`のボタンが押されたときだけ`true`を返す。Return、Esc、スペースはどれもキャンセルになる。
+fn confirmed(mtm: MainThreadMarker, message: &str, action: &str, lang: Lang) -> bool {
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(message));
+    let cancel = alert.addButtonWithTitle(&NSString::from_str(Msg::Cancel.text(lang)));
+    alert.addButtonWithTitle(&NSString::from_str(action));
+    // AppKitは「Cancel」という名前のボタンにだけEscを割り当て、その場合はReturnを外す。
+    // 1つのボタンが持てるキーは1つなので、Escは見えないボタンで受けてキャンセルへ渡す。
+    cancel.setKeyEquivalent(&NSString::from_str("\r"));
+    let esc = NSButton::new(mtm);
+    esc.setKeyEquivalent(&NSString::from_str("\u{1b}"));
+    esc.setRefusesFirstResponder(true);
+    esc.setTitle(&NSString::new());
+    esc.setTransparent(true);
+    // ボタンの読み上げの単位はセルなので、ビューでなくセルを外す。
+    if let Some(cell) = esc.cell() {
+        cell.setAccessibilityElement(false);
+    }
+    // SAFETY: targetの`cancel`はこの関数が持ち続けるNSButtonで、`performClick:`はNSControlが実装する。
+    unsafe {
+        esc.setTarget(Some(&cancel));
+        esc.setAction(Some(sel!(performClick:)));
+    }
+    alert.setAccessoryView(Some(&esc));
+    // 指定しないと「キャンセル」では停止のボタンにフォーカスが当たり、スペースで停止してしまう。
+    alert.window().setInitialFirstResponder(Some(&cancel));
+    // 前面にしないとキー入力が届かない。`activate`は前面のアプリが譲らないと効かず、常駐だけのアプリは前面になれない。
+    // SAFETY: メインスレッド（`mtm`）で、BOOLを1つ取り値を返さないNSApplicationのメソッドを呼ぶ。
+    let () = unsafe {
+        msg_send![&NSApplication::sharedApplication(mtm), activateIgnoringOtherApps: true]
+    };
+    alert.runModal() == NSAlertSecondButtonReturn
 }
 
 /// メニューバーの項目。メニューは`NSStatusItem.menu`に付けたままにする。
@@ -229,7 +295,7 @@ impl StatusItem {
             mtm,
             item,
             menu,
-            target: MenuTarget::new(mtm, proxy),
+            target: MenuTarget::new(mtm, proxy, lang),
             lang,
             shown_menu: None,
             shown_icon: None,
@@ -382,27 +448,32 @@ mod tests {
     #[test]
     fn menu_items_separate_instances_from_the_fixed_items_and_check_login() {
         let entries = [
+            MenuEntry::OpenWindow,
             MenuEntry::Instance {
                 name: "default".into(),
                 running: true,
             },
-            MenuEntry::OpenWindow,
+            MenuEntry::Instance {
+                name: "dev".into(),
+                running: false,
+            },
             MenuEntry::StartAtLogin,
             MenuEntry::Quit,
         ];
         assert_eq!(
             menu_items(&entries, true, Lang::En),
             [
-                spec(false, "Stop default", NSControlStateValueOff),
-                spec(true, "Open Window", NSControlStateValueOff),
-                spec(false, "Start at Login", NSControlStateValueOn),
+                spec(false, "Open Window", NSControlStateValueOff),
+                spec(true, "Stop default", NSControlStateValueOff),
+                spec(false, "Start dev", NSControlStateValueOff),
+                spec(true, "Start at Login", NSControlStateValueOn),
                 spec(false, "Quit", NSControlStateValueOff),
             ]
         );
     }
 
     #[test]
-    fn menu_items_put_no_separator_on_top_and_leave_login_unchecked_when_off() {
+    fn menu_items_without_instances_keep_one_separator_and_leave_login_unchecked_when_off() {
         let entries = [
             MenuEntry::OpenWindow,
             MenuEntry::StartAtLogin,
@@ -412,7 +483,7 @@ mod tests {
             menu_items(&entries, false, Lang::En),
             [
                 spec(false, "Open Window", NSControlStateValueOff),
-                spec(false, "Start at Login", NSControlStateValueOff),
+                spec(true, "Start at Login", NSControlStateValueOff),
                 spec(false, "Quit", NSControlStateValueOff),
             ]
         );
@@ -441,6 +512,7 @@ mod tests {
         assert_eq!(
             menu_model(&s),
             [
+                MenuEntry::OpenWindow,
                 MenuEntry::Instance {
                     name: "default".into(),
                     running: true
@@ -453,7 +525,6 @@ mod tests {
                     name: "odd".into(),
                     running: false
                 },
-                MenuEntry::OpenWindow,
                 MenuEntry::StartAtLogin,
                 MenuEntry::Quit,
             ]
@@ -475,6 +546,7 @@ mod tests {
         assert_eq!(
             menu_model(&s),
             [
+                MenuEntry::OpenWindow,
                 MenuEntry::Instance {
                     name: "dev".into(),
                     running: false
@@ -483,7 +555,6 @@ mod tests {
                     name: "colimax".into(),
                     running: false
                 },
-                MenuEntry::OpenWindow,
                 MenuEntry::StartAtLogin,
                 MenuEntry::Quit,
             ]
@@ -500,6 +571,33 @@ mod tests {
                 MenuEntry::Quit
             ]
         );
+    }
+
+    #[test]
+    fn only_stopping_a_running_instance_asks_first() {
+        let stop = MenuEntry::Instance {
+            name: "default".into(),
+            running: true,
+        };
+        assert_eq!(
+            stop.confirm_message(Lang::En).as_deref(),
+            Some("Stop instance default? Its running containers stop too.")
+        );
+        assert_eq!(
+            stop.confirm_message(Lang::Ja).as_deref(),
+            Some("インスタンス default を停止しますか？動作中のコンテナも止まります。")
+        );
+        for e in [
+            MenuEntry::Instance {
+                name: "dev".into(),
+                running: false,
+            },
+            MenuEntry::OpenWindow,
+            MenuEntry::StartAtLogin,
+            MenuEntry::Quit,
+        ] {
+            assert_eq!(e.confirm_message(Lang::En), None, "{e:?}");
+        }
     }
 
     #[test]

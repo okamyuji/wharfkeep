@@ -161,6 +161,8 @@ pub(crate) async fn tick(
     src: &impl InstanceSource,
     engines: &mut Engines,
 ) -> Result<Snapshot, ColimaError> {
+    // 読み始める前の時刻を付ける。GUIは、これより前に終わった操作が一覧に映っているとみなす。
+    let updated_at = SystemTime::now();
     let instances = src.list().await?;
     engines.watches.retain(|name, _| {
         instances
@@ -183,7 +185,7 @@ pub(crate) async fn tick(
         docker.insert(i.name.clone(), st);
     }
     Ok(Snapshot {
-        updated_at: SystemTime::now(),
+        updated_at,
         instances,
         docker,
     })
@@ -716,6 +718,28 @@ esac"#,
             );
         })
         .await;
+    }
+
+    /// 一覧を返した時刻を覚える取得元。
+    struct Timed(Mutex<Option<SystemTime>>);
+
+    impl InstanceSource for Timed {
+        async fn list(&self) -> Result<Vec<Instance>, ColimaError> {
+            *self.0.lock().unwrap() = Some(SystemTime::now());
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            Ok(Vec::new())
+        }
+        async fn docker_socket(&self, _: &str) -> Result<PathBuf, ColimaError> {
+            Err(ColimaError::InvalidSocket("unused".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn tick_stamps_the_time_before_it_reads_the_list() {
+        let src = Timed(Mutex::new(None));
+        let mut engines = Engines::new(Arc::new(Notify::new()), Lang::En);
+        let snap = tick(&src, &mut engines).await.unwrap();
+        assert!(snap.updated_at <= src.0.lock().unwrap().unwrap());
     }
 
     #[tokio::test]

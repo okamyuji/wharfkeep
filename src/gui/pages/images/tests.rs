@@ -238,11 +238,16 @@ fn a_busy_image_row_cannot_be_deleted_again() {
     );
     state.busy_ops.insert("image:nginx:alpine".into());
     let (h, _ends) = open(Lang::En, state);
-    assert!(
-        h.get_by_label("Delete nginx:alpine")
-            .accesskit_node()
-            .is_disabled()
-    );
+    for label in [
+        "Delete nginx:alpine",
+        "Tag nginx:alpine",
+        "Inspect nginx:alpine",
+    ] {
+        assert!(
+            h.get_by_label(label).accesskit_node().is_disabled(),
+            "{label}"
+        );
+    }
 }
 
 #[test]

@@ -250,3 +250,15 @@ fn volume_requests_go_to_the_selected_instance() {
         ]
     );
 }
+
+#[test]
+fn a_volume_being_deleted_cannot_be_inspected() {
+    let mut state = volumes_state(vec![volume("data-1", Some(5), false)]);
+    state.busy_ops.insert("volume:data-1".into());
+    let (h, _ends) = harness(Lang::En, state);
+    assert!(
+        h.get_by_label("Inspect data-1")
+            .accesskit_node()
+            .is_disabled()
+    );
+}

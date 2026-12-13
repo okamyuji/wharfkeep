@@ -202,6 +202,11 @@ fn row_busy_disables_buttons() {
         error: None,
     });
     h.run_steps(4);
+    assert!(h.get_by_label("Stop web").accesskit_node().is_disabled());
+    h.state_mut()
+        .0
+        .settle(std::time::SystemTime::now() + std::time::Duration::from_secs(11));
+    h.run_steps(4);
     assert!(!h.get_by_label("Stop web").accesskit_node().is_disabled());
     h.get_by_label("Stop web").click();
     h.run_steps(4);

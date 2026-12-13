@@ -4,6 +4,8 @@ mod fonts;
 mod log_buffer;
 mod pages;
 mod raise;
+#[cfg(test)]
+mod real_delete_tests;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -141,6 +143,7 @@ impl App {
         let before = self.state.selected.clone();
         self.poll_state();
         self.drain_replies();
+        self.state.settle(SystemTime::now());
         ui.ctx().request_repaint_after(POLL_EVERY);
 
         let stopped = daemon_stopped(self.state.snapshot.as_ref(), SystemTime::now());

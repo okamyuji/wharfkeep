@@ -7,7 +7,7 @@ use crate::i18n::Lang;
 use crate::snapshot::{self, DockerState, DockerSummary, Snapshot};
 use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io;
@@ -166,6 +166,33 @@ fn confirm_accept_sends_once() {
             profile: "dev".into()
         }
     );
+    assert!(ends.requests.try_recv().is_err());
+    assert!(h.state().0.is_none());
+}
+
+#[test]
+fn confirm_starts_with_the_focus_on_cancel() {
+    let (mut h, mut ends) = confirm_harness(Lang::En);
+    h.get_by_label("Delete dev").click();
+    h.run();
+    assert!(h.get_by_label("Cancel").accesskit_node().is_focused());
+    h.key_press(eframe::egui::Key::Enter);
+    h.run();
+    assert!(ends.requests.try_recv().is_err());
+    assert!(h.state().0.is_none());
+}
+
+#[test]
+fn confirm_opened_by_keyboard_moves_the_focus_to_cancel() {
+    let (mut h, mut ends) = confirm_harness(Lang::En);
+    h.get_by_label("Delete dev").focus();
+    h.run();
+    h.key_press(eframe::egui::Key::Enter);
+    h.run();
+    assert!(h.state().0.is_some());
+    assert!(h.get_by_label("Cancel").accesskit_node().is_focused());
+    h.key_press(eframe::egui::Key::Enter);
+    h.run();
     assert!(ends.requests.try_recv().is_err());
     assert!(h.state().0.is_none());
 }
@@ -693,7 +720,7 @@ fn replies_update_the_state() {
         profile: "dev".into(),
         error: None,
     });
-    assert!(s.busy.is_empty() && s.toasts.is_empty());
+    assert!(s.toasts.is_empty());
 
     s.apply_reply(Reply::OpDone {
         key: "c1".into(),
@@ -717,6 +744,98 @@ fn replies_update_the_state() {
     let d = s.containers.detail.as_ref().unwrap();
     assert_eq!(d.log.lines().collect::<Vec<_>>(), ["hi"]);
     assert_eq!(d.inspect.as_deref(), Some("{}"));
+}
+
+/// コンテナ`c1`とインスタンス`dev`の処理を送り、どちらも成功の返事を受けた状態。一覧は古いまま。
+fn finished_but_not_listed_yet() -> GuiState {
+    use super::bridge::Reply;
+    let mut s = GuiState::new();
+    s.apply_snapshot(Some(snapshot_at(
+        SystemTime::now() - Duration::from_secs(1),
+    )));
+    s.busy.insert("dev".into());
+    s.busy_ops.insert("c1".into());
+    s.apply_reply(Reply::ColimaDone {
+        profile: "dev".into(),
+        error: None,
+    });
+    s.apply_reply(Reply::OpDone {
+        key: "c1".into(),
+        error: None,
+    });
+    s
+}
+
+#[test]
+fn a_finished_operation_stays_busy_until_a_newer_snapshot_arrives() {
+    let mut s = finished_but_not_listed_yet();
+    s.settle(SystemTime::now());
+    assert!(s.busy.contains("dev") && s.busy_ops.contains("c1"));
+    s.apply_snapshot(Some(snapshot_at(SystemTime::now())));
+    s.settle(SystemTime::now());
+    assert!(s.busy.is_empty() && s.busy_ops.is_empty());
+}
+
+#[test]
+fn a_finished_operation_is_released_when_no_snapshot_comes() {
+    let mut s = finished_but_not_listed_yet();
+    s.settle(SystemTime::now() + Duration::from_secs(9));
+    assert!(s.busy.contains("dev") && s.busy_ops.contains("c1"));
+    s.settle(SystemTime::now() + Duration::from_secs(11));
+    assert!(s.busy.is_empty() && s.busy_ops.is_empty());
+}
+
+#[test]
+fn release_boundaries_are_the_reply_time_and_the_limit() {
+    use super::state::{SETTLE_LIMIT, release};
+    use std::collections::{HashMap, HashSet};
+    let done = SystemTime::UNIX_EPOCH + Duration::from_secs(1000);
+    let tick = Duration::from_millis(1);
+    for (listed, now, busy) in [
+        (Some(done - tick), done, true),
+        (Some(done), done, false),
+        (None, done + SETTLE_LIMIT - tick, true),
+        (None, done + SETTLE_LIMIT, false),
+    ] {
+        let mut keys = HashSet::from(["c1".to_string()]);
+        let mut settling = HashMap::from([("c1".to_string(), done)]);
+        release(&mut keys, &mut settling, listed, now);
+        assert_eq!(!keys.is_empty(), busy, "{listed:?} {now:?}");
+        assert_eq!(!settling.is_empty(), busy, "{listed:?} {now:?}");
+    }
+}
+
+#[test]
+fn settling_leaves_operations_without_a_reply_busy() {
+    let mut s = GuiState::new();
+    s.busy.insert("dev".into());
+    s.busy_ops.insert("c1".into());
+    s.apply_snapshot(Some(fresh()));
+    s.settle(SystemTime::now() + Duration::from_secs(60));
+    assert!(s.busy.contains("dev") && s.busy_ops.contains("c1"));
+}
+
+#[test]
+fn the_window_releases_a_finished_operation_by_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.json");
+    snapshot::write_atomic(
+        &path,
+        &snapshot_at(SystemTime::now() + Duration::from_secs(5)),
+    )
+    .unwrap();
+    let (bridge, ends) = Bridge::pair();
+    let app = App::new(Lang::En, path, bridge, Box::new(|| Ok(())));
+    let mut h = app_harness(app, Lang::En);
+    h.state_mut().state.busy.insert("old".into());
+    ends.replies
+        .send(super::bridge::Reply::ColimaDone {
+            profile: "old".into(),
+            error: None,
+        })
+        .unwrap();
+    h.run();
+    assert!(h.state().state.busy.is_empty());
 }
 
 #[test]

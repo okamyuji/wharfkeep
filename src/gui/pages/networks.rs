@@ -85,7 +85,9 @@ fn row_ui(
             });
         }
         let target = (ResourceKind::Network, row.id.as_str(), row.name.as_str());
-        inspect_button(ui, state, bridge, lang, profile, target);
+        ui.add_enabled_ui(!busy, |ui| {
+            inspect_button(ui, state, bridge, lang, profile, target)
+        });
     });
     ui.horizontal(|ui| {
         ui.strong(&row.name);

@@ -271,6 +271,14 @@ impl Ctx {
         let icon = format!("{},{iy},{},{ih}", ix - 40, iw + 80);
         self.shot_rect("en-7a-icon-before", &icon);
         self.choose_menu_item(&dpid, "Stop default", "en-7b-menu-stop");
+        self.shot("en-7b-confirm-stop");
+        self.answer_alert(&dpid, "Cancel");
+        std::thread::sleep(Duration::from_secs(3));
+        self.need(colima_running(), || {
+            "「Cancel」で取り消したのに default が止まりました".into()
+        });
+        self.choose_menu_item(&dpid, "Stop default", "en-7b-menu-stop-again");
+        self.answer_alert(&dpid, "Stop default");
         let stopped = self.wait(120, || self.state_default_is("Stopped", "Unavailable"));
         self.need(stopped, || {
             format!(
